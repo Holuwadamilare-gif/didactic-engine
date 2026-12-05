@@ -10,7 +10,7 @@ https://img.shields.io/badge/status-active%20development-orange
 https://img.shields.io/badge/docs-in%20progress-blue
 https://img.shields.io/badge/license-see%20LICENSE-lightgrey
 https://img.shields.io/badge/contributions-welcome-brightgreen
-
+https://holuwadamilare-gif.github.io/didactic-engine/#status
 ---
 
 ## Table of Contents
