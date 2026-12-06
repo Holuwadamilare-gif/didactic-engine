@@ -250,3 +250,12 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v5
 .github/workflows/jekyll-gh-pages.yml
+didactic-engine/
+│
+├── index.html
+├── GenerateRss.cs
+├── rss.xml                 # generated automatically
+│
+└── .github/
+    └── workflows/
+        └── generate-rss.yml
