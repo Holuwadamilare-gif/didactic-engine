@@ -210,3 +210,255 @@ try:
 except Exception as e:
     print('YAML_PARSE_ERROR:', e)
 PY
+#!/usr/bin/env node
+
+/**
+ * Generate rss.xml for:
+ * https://holuwadamilare-gif.github.io/didactic-engine/
+ *
+ * Reads status entries from a local index.html so it can run
+ * directly inside GitHub Actions without scraping the deployed site.
+ *
+ * Recommended HTML:
+ *
+ * <article
+ *   class="status-item"
+ *   id="status-2026-12-06"
+ *   data-date="2026-12-06T12:00:00+01:00"
+ * >
+ *   <h3>Operational</h3>
+ *   <p>All systems are working normally.</p>
+ * </article>
+ */
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const SITE_URL =
+  "https://holuwadamilare-gif.github.io/didactic-engine/";
+
+const STATUS_URL = `${SITE_URL}#status`;
+
+const INPUT = process.argv[2] || "index.html";
+const OUTPUT = process.argv[3] || "rss.xml";
+
+/*
+ * Read the site's HTML.
+ */
+const html = fs.readFileSync(INPUT, "utf8");
+
+/*
+ * Convert basic HTML content into plain text.
+ */
+function decode(s = "") {
+  return s
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/*
+ * Escape text so it is safe inside XML.
+ */
+function xml(s = "") {
+  return String(s).replace(
+    /[<>&"']/g,
+    (c) =>
+      ({
+        "<": "&lt;",
+        ">": "&gt;",
+        "&": "&amp;",
+        '"': "&quot;",
+        "'": "&apos;",
+      })[c]
+  );
+}
+
+/*
+ * Read an attribute from an opening HTML tag.
+ */
+function attr(tag, name) {
+  const match = tag.match(
+    new RegExp(
+      `\\b${name}\\s*=\\s*[^"']+["']`,
+      "i"
+    )
+  );
+
+  return match ? match[1] : "";
+}
+
+/*
+ * Locate status entries.
+ *
+ * Each entry should preferably use:
+ *
+ * class="status-item"
+ */
+const entries = [];
+
+const statusItemRegex =
+  /<(article|div)\b([^>]*\bclass=["'][^"']*\bstatus-item\b[^"']*["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+
+let match;
+
+while ((match = statusItemRegex.exec(html))) {
+  const openingTag = `<${match[1]} ${match[2]}>`;
+  const body = match[3];
+
+  /*
+   * Use the first heading as the RSS item title.
+   */
+  const titleMatch = body.match(
+    /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i
+  );
+
+  /*
+   * Use the first paragraph as the description.
+   */
+  const textMatch = body.match(
+    /<p\b[^>]*>([\s\S]*?)<\/p>/i
+  );
+
+  /*
+   * Each item should ideally have a unique ID.
+   */
+  const id =
+    attr(openingTag, "id") ||
+    `status-${entries.length + 1}`;
+
+  /*
+   * data-date should contain an ISO-compatible timestamp.
+   */
+  const rawDate = attr(openingTag, "data-date");
+
+  const date = rawDate
+    ? new Date(rawDate)
+    : new Date();
+
+  entries.push({
+    title: decode(
+      titleMatch?.[1] || "Status update"
+    ),
+
+    description: decode(
+      textMatch?.[1] || body
+    ),
+
+    id,
+
+    date: Number.isNaN(date.getTime())
+      ? new Date()
+      : date,
+  });
+}
+
+/*
+ * Fallback:
+ *
+ * If there are no .status-item elements but the site has
+ * one element with id="status", turn the whole section into
+ * one RSS item.
+ */
+if (!entries.length) {
+  const status = html.match(
+    /<([a-z0-9]+)\b([^>]*\bid=["']status["'][^>]*)>([\s\S]*?)<\/\1>/i
+  );
+
+  if (status) {
+    entries.push({
+      title: "Status",
+      description: decode(status[3]),
+      id: "status",
+      date: new Date(),
+    });
+  }
+}
+
+/*
+ * Stop instead of silently generating an empty feed.
+ */
+if (!entries.length) {
+  console.error(
+    'No status entries found. ' +
+      'Add class="status-item" to each status entry, ' +
+      'or add an element with id="status".'
+  );
+
+  process.exit(1);
+}
+
+/*
+ * Find the newest status timestamp.
+ * This becomes the RSS channel's lastBuildDate.
+ */
+const newest = new Date(
+  Math.max(
+    ...entries.map((entry) =>
+      entry.date.getTime()
+    )
+  )
+);
+
+/*
+ * Convert each status entry into an RSS <item>.
+ */
+const items = entries
+  .map((entry) => {
+    const link =
+      `${SITE_URL}#${encodeURIComponent(entry.id)}`;
+
+    return `    <item>
+      <title>${xml(entry.title)}</title>
+      <link>${xml(link)}</link>
+      <guid isPermaLink="true">${xml(link)}</guid>
+      <pubDate>${entry.date.toUTCString()}</pubDate>
+      <description>${xml(entry.description)}</description>
+    </item>`;
+  })
+  .join("\n");
+
+/*
+ * Build the RSS 2.0 document.
+ */
+const rss = `<?xml version="1.0" encoding="UTF-8"?>
+<rss
+  version="2.0"
+  xmlns:atom="http://www.w3.org/2005/Atom"
+>
+  <channel>
+    <title>Didactic Engine Status</title>
+    <link>${STATUS_URL}</link>
+    <description>Status updates from Didactic Engine</description>
+    <language>en</language>
+    <lastBuildDate>${newest.toUTCString()}</lastBuildDate>
+
+    <atom:link
+      href="${SITE_URL}rss.xml"
+      rel="self"
+      type="application/rss+xml"
+    />
+
+${items}
+
+  </channel>
+</rss>
+`;
+
+/*
+ * Write rss.xml.
+ */
+fs.writeFileSync(
+  OUTPUT,
+  rss,
+  "utf8"
+);
+
+console.log(
+  `Generated ${path.resolve(OUTPUT)} with ${entries.length} item(s).`
+);
