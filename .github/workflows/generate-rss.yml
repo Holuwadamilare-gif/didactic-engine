@@ -1,0 +1,80 @@
+name: Generate RSS Feed with C#
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "index.html"
+      - "GenerateRss.cs"
+      - ".github/workflows/generate-rss.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate-rss:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Create RSS generator project
+        run: |
+          dotnet new console \
+            --name RssGenerator \
+            --framework net8.0
+
+          cp GenerateRss.cs RssGenerator/Program.cs
+
+      - name: Build generator
+        run: |
+          dotnet build \
+            RssGenerator/RssGenerator.csproj \
+            --configuration Release
+
+      - name: Generate rss.xml
+        run: |
+          dotnet run \
+            --project RssGenerator/RssGenerator.csproj \
+            --configuration Release \
+            --no-build \
+            -- index.html rss.xml
+
+      - name: Verify rss.xml exists
+        run: |
+          test -f rss.xml
+          echo "rss.xml generated successfully"
+
+      - name: Commit RSS feed
+        shell: bash
+        run: |
+          if git diff --quiet -- rss.xml && git ls-files --error-unmatch rss.xml >/dev/null 2>&1; then
+            echo "rss.xml is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add rss.xml
+          git commit -m "chore: update RSS feed"
+          git push
+concurrency:
+  didactic-engine/
+│
+├── index.html
+├── GenerateRss.cs
+├── rss.xml                 # generated automatically
+│
+└── .github/
+    └── workflows/
+        └── generate-rss.yml
