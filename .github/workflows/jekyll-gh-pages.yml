@@ -462,3 +462,12 @@ fs.writeFileSync(
 console.log(
   `Generated ${path.resolve(OUTPUT)} with ${entries.length} item(s).`
 );
+didactic-engine/
+│
+├── index.html
+├── GenerateRss.cs
+├── rss.xml                 # generated automatically
+│
+└── .github/
+    └── workflows/
+        └── generate-rss.yml
